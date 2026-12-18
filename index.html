@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>네온 스트라이크: 메테오 디펜스</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 배경음악과 효과음을 위한 Tone.js 라이브러리 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #030305;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* 모바일 끌기 방지 */
+            user-select: none;
+            cursor: none; /* 커스텀 커서를 위해 기본 커서 숨김 */
+        }
+        canvas {
+            display: block;
+        }
+        .neon-text-blue {
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #0ff, 0 0 40px #0ff;
+        }
+        .neon-text-red {
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #f05, 0 0 40px #f05;
+        }
+        .neon-text-purple {
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #a855f7, 0 0 40px #a855f7;
+        }
+        
+        /* 업그레이드 카드 호버 효과 */
+        .upgrade-card {
+            transition: all 0.3s ease;
+        }
+        .upgrade-card:hover {
+            transform: translateY(-10px) scale(1.05);
+            box-shadow: 0 0 30px rgba(34, 211, 238, 0.6);
+            border-color: #22d3ee;
+        }
+        /* 프로그레스 바 및 콤보 텍스트 애니메이션 */
+        #time-bar-inner {
+            transition: width 0.1s linear;
+        }
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.4); color: #fff; }
+            100% { transform: scale(1); }
+        }
+        .combo-active { animation: pop 0.2s ease-out; }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- UI 레이어: 시작 화면 및 게임 오버 -->
+    <div id="ui-layer" class="absolute inset-0 flex flex-col items-center justify-center z-50 bg-black/90 transition-opacity duration-500">
+        <h1 id="game-title" class="text-6xl md:text-7xl font-black mb-2 neon-text-blue tracking-widest text-center uppercase">NEON STRIKE</h1>
+        <h2 id="game-subtitle" class="text-2xl text-cyan-200 mb-8 font-light tracking-widest">METEOR DEFENSE</h2>
+        <p class="text-xl text-yellow-400 font-bold mb-2 tracking-widest">HIGH SCORE: <span id="high-score-display">0</span></p>
+        <p id="score-display" class="text-3xl mb-8 hidden font-mono">Total Score: <span id="final-score" class="text-cyan-400 font-bold">0</span></p>
+        <div class="text-gray-400 mb-10 text-center px-4 max-w-lg space-y-2 text-sm md:text-base">
+            <p>마우스를 움직여 <b>조준</b>하고, <b>클릭(누르고 있기)</b>하여 사격하세요.</p>
+            <p><kbd class="bg-gray-800 px-2 py-1 rounded text-white shadow">SPACEBAR</kbd> <b>EMP 방출</b> (에너지가 100%일 때 화면 전체 타격!)</p>
+            <p><span class="text-red-400 font-bold">빨간 운석</span>: 기본 (1방) / <span class="text-purple-400 font-bold">보라 운석</span>: 단단함 (2방)</p>
+            <p><span class="text-yellow-400 font-bold">폭탄 운석</span>: 광역 피해 / <span class="text-green-400 font-bold">분열 운석</span>: 죽을 때 분열</p>
+            <p><span class="text-cyan-400 font-bold">푸른 운석</span>: 아주 빠름 (주의!)</p>
+            <p class="mt-4 text-cyan-300">연속 처치(COMBO)로 점수를 뻥튀기하세요!</p>
+        </div>
+        <button id="start-btn" class="px-10 py-4 bg-transparent border-2 border-cyan-400 text-cyan-400 text-2xl font-bold rounded-xl hover:bg-cyan-400 hover:text-black transition-all shadow-[0_0_20px_rgba(34,211,238,0.4)]">
+            작전 시작
+        </button>
+    </div>
+
+    <!-- UI 레이어: 라운드 클리어 후 업그레이드 선택 -->
+    <div id="upgrade-layer" class="absolute inset-0 flex flex-col items-center justify-center z-40 bg-black/80 hidden opacity-0 transition-opacity duration-300">
+        <h2 class="text-5xl font-bold mb-4 neon-text-blue tracking-widest">ROUND CLEAR</h2>
+        <p class="text-xl text-gray-300 mb-10">시스템 업그레이드 모듈을 선택하세요.</p>
+        
+        <!-- 업그레이드 카드 컨테이너 -->
+        <div id="upgrade-cards" class="flex flex-col md:flex-row gap-6 px-4 w-full max-w-5xl justify-center">
+            <!-- JavaScript로 카드가 동적 생성됩니다 -->
+        </div>
+    </div>
+
+    <!-- 인게임 HUD -->
+    <div id="hud" class="absolute top-0 left-0 w-full h-full pointer-events-none hidden z-10">
+        <!-- 상단 바 -->
+        <div class="flex justify-between items-start p-6">
+            <div>
+                <div class="text-xl font-mono font-bold">SCORE: <span id="current-score" class="text-cyan-400 text-3xl">0</span></div>
+                <div id="combo-container" class="mt-2 text-2xl font-black italic text-orange-400 hidden transition-all">
+                    COMBO x<span id="combo-multiplier">1</span>!
+                    <div class="w-32 h-1 bg-gray-800 mt-1"><div id="combo-bar" class="h-full bg-orange-500 w-full transition-all duration-75"></div></div>
+                </div>
+            </div>
+            <div class="text-right">
+                <div class="text-2xl font-bold text-gray-200 mb-1" id="round-display">ROUND 1</div>
+                <div class="text-lg text-gray-400 font-mono" id="time-display">Time: 20.0s</div>
+            </div>
+        </div>
+        
+        <!-- 하단 게이지 영역 -->
+        <div class="absolute bottom-6 left-1/2 transform -translate-x-1/2 w-3/4 max-w-2xl space-y-3">
+            <!-- EMP 게이지 -->
+            <div>
+                <div class="flex justify-between text-xs text-cyan-300 font-bold mb-1 px-1">
+                    <span>EMP CHARGE (SPACEBAR)</span>
+                    <span id="emp-text">0%</span>
+                </div>
+                <div class="bg-gray-800 h-4 rounded-full overflow-hidden border border-gray-700 shadow-[0_0_10px_rgba(0,0,0,0.5)]">
+                    <div id="emp-bar-inner" class="h-full bg-blue-500 w-0 transition-all duration-200"></div>
+                </div>
+            </div>
+            <!-- 시간 게이지 -->
+            <div class="bg-gray-800 h-2 rounded-full overflow-hidden border border-gray-700 shadow-[0_0_10px_rgba(0,0,0,0.5)]">
+                <div id="time-bar-inner" class="h-full bg-cyan-400 shadow-[0_0_10px_#22d3ee] w-full origin-left"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 게임 캔버스 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        
+        const uiLayer = document.getElementById('ui-layer');
+        const upgradeLayer = document.getElementById('upgrade-layer');
+        const upgradeCardsContainer = document.getElementById('upgrade-cards');
+        const startBtn = document.getElementById('start-btn');
+        const hud = document.getElementById('hud');
+        
+        const currentScoreEl = document.getElementById('current-score');
+        const finalScoreEl = document.getElementById('final-score');
+        const roundDisplayEl = document.getElementById('round-display');
+        const timeDisplayEl = document.getElementById('time-display');
+        const timeBarInner = document.getElementById('time-bar-inner');
+        const gameTitle = document.getElementById('game-title');
+        const gameSubtitle = document.getElementById('game-subtitle');
+
+        // 추가된 UI 요소
+        const highScoreDisplay = document.getElementById('high-score-display');
+        const comboContainer = document.getElementById('combo-container');
+        const comboMultiplierEl = document.getElementById('combo-multiplier');
+        const comboBar = document.getElementById('combo-bar');
+        const empBarInner = document.getElementById('emp-bar-inner');
+        const empText = document.getElementById('emp-text');
+
+        // 캔버스 크기 맞춤
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- 사운드 설정 (Tone.js) ---
+        let synth, explosionSynth, powerupSynth, bombSynth;
+        let synthBGM, bgmPattern; // 배경음악용 변수 추가
+        let empSynth; // EMP 사운드 추가
+        function initAudio() {
+            synth = new Tone.MembraneSynth({
+                pitchDecay: 0.05, octaves: 2, oscillator: { type: 'square' },
+                envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.05 }
+            }).toDestination();
+            synth.volume.value = -12;
+
+            explosionSynth = new Tone.NoiseSynth({
+                noise: { type: 'brown' },
+                envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 }
+            }).toDestination();
+            explosionSynth.volume.value = -15;
+
+            bombSynth = new Tone.MembraneSynth({
+                pitchDecay: 0.2, octaves: 8, oscillator: { type: 'sine' },
+                envelope: { attack: 0.01, decay: 0.5, sustain: 0, release: 0.5 }
+            }).toDestination();
+            bombSynth.volume.value = -5;
+
+            powerupSynth = new Tone.Synth({
+                oscillator: { type: 'triangle' },
+                envelope: { attack: 0.05, decay: 0.2, sustain: 0.5, release: 1 }
+            }).toDestination();
+            powerupSynth.volume.value = -10;
+
+            // EMP 폭발음
+            empSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'square' },
+                envelope: { attack: 0.1, decay: 0.5, sustain: 0, release: 2 }
+            }).toDestination();
+            empSynth.volume.value = -5;
+
+            // 사이버펑크 느낌의 배경음악(아르페지오) 추가
+            synthBGM = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'sawtooth' },
+                envelope: { attack: 0.05, decay: 0.1, sustain: 0.1, release: 0.5 }
+            }).toDestination();
+            synthBGM.volume.value = -20;
+            
+            bgmPattern = new Tone.Pattern(function(time, note){
+                synthBGM.triggerAttackRelease(note, "16n", time);
+            }, ["C3", "Eb3", "F3", "G3", "C4", "G3", "F3", "Eb3"], "upDown");
+            bgmPattern.interval = "8n";
+        }
+
+        // --- 게임 상태 변수 ---
+        let gameState = 'start'; // 'start', 'playing', 'upgrade', 'gameover'
+        let score = 0;
+        let highScore = 0;
+        try { highScore = localStorage.getItem('neonStrikeHighScore') || 0; } catch(e) {}
+        
+        let currentRound = 1;
+        let roundTimeTotal = 20; // 1라운드는 20초, 2라운드부터 30초
+        let roundTimeLeft = 20;
+        let lastTime = 0;
+        
+        // 추가된 콤보 및 EMP 시스템 변수
+        let combo = 0;
+        let comboTimeLeft = 0;
+        const COMBO_MAX_TIME = 2.5; // 2.5초 안에 잡으면 콤보 유지
+        let empCharge = 0;
+        
+        let mouse = { x: canvas.width / 2, y: 0, isDown: false };
+        let screenShake = 0;
+        
+        let enemies = [];
+        let projectiles = [];
+        let particles = [];
+        let shockwaves = [];
+        let damageTexts = [];
+        let orbs = []; // 경험치/EMP 구슬
+        let stars = []; // 별(우주) 배경 효과
+
+        // --- 웨이브 스폰 제어 변수 ---
+        let totalMeteorsThisRound = 0;
+        let meteorsSpawnedThisRound = 0;
+        let spawnInterval = 0;
+        let nextSpawnTime = 0;
+
+        // 입력 처리
+        window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+        window.addEventListener('mousedown', () => { mouse.isDown = true; });
+        window.addEventListener('mouseup', () => { mouse.isDown = false; });
+        
+        // 터치 지원 (모바일)
+        window.addEventListener('touchstart', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+            mouse.isDown = true;
+        }, {passive: false});
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        }, {passive: false});
+        window.addEventListener('touchend', () => { mouse.isDown = false; });
+        
+        // EMP 발동 단축키 (스페이스바)
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && gameState === 'playing' && Math.floor(empCharge) >= 100) {
+                activateEMP();
+            }
+        });
+
+        // --- 업그레이드 시스템 정의 ---
+        const ALL_UPGRADES = [
+            { id: 'multishot', title: '다중 포신', desc: '한 번에 발사되는 총알 수가 증가합니다.', color: 'text-blue-400' },
+            { id: 'firerate', title: '초고속 연사', desc: '대포의 재장전 속도가 25% 빨라집니다.', color: 'text-green-400' },
+            { id: 'pierce', title: '관통탄', desc: '총알이 적을 관통하여 뒤의 적도 타격합니다.', color: 'text-purple-400' },
+            { id: 'damage', title: '고출력 플라즈마', desc: '총알의 파괴력과 크기가 증가합니다.', color: 'text-red-400' },
+            { id: 'rotatespeed', title: '포탑 구동계 개선', desc: '포탑이 마우스를 따라가는 회전 속도가 상승합니다.', color: 'text-yellow-400' }
+        ];
+
+        // --- 클래스 정의 ---
+
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 25; // 본체 크기
+                this.angle = 0; // 현재 포신 각도
+                this.lastFireTime = 0;
+                
+                // 플레이어 스탯 (업그레이드 가능)
+                this.stats = {
+                    multiShot: 1,      // 1: 단발, 2: 쌍열, 3: 3방향, 4이상: 샷건 등
+                    fireDelay: 400,    // 발사 딜레이 (ms)
+                    pierce: 1,         // 관통 가능 횟수
+                    damage: 1,         // 공격력
+                    bulletSize: 5,     // 총알 크기
+                    turnSpeed: 0.3     // 포신 회전 부드러움 (기본값을 0.3으로 높여 즉각적으로 반응)
+                };
+            }
+
+            update() {
+                // 목표 각도 계산 및 회전 (발사보다 먼저 각도를 계산합니다)
+                const targetAngle = Math.atan2(mouse.y - this.y, mouse.x - this.x);
+                
+                // 부드러운 회전 (보간)
+                let diff = targetAngle - this.angle;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                this.angle += diff * this.stats.turnSpeed;
+
+                return targetAngle; // 현재 타겟 각도 반환
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                
+                // 1. 대포 바닥 베이스 (정지 상태)
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius + 10, 0, Math.PI * 2);
+                ctx.fillStyle = '#0f172a'; // 어두운 남색
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 3;
+                ctx.shadowColor = '#0284c7';
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.stroke();
+
+                // 육각형 기하학 무늬 장식
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    const a = (Math.PI * 2 / 6) * i;
+                    ctx.lineTo(Math.cos(a) * this.radius, Math.sin(a) * this.radius);
+                }
+                ctx.closePath();
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // 2. 포탑 회전부
+                ctx.rotate(this.angle);
+
+                // 포신 (다중 총신 시각화)
+                ctx.fillStyle = '#94a3b8'; // 금속 질감
+                ctx.shadowBlur = 0; // 포신은 그림자 제외
+                
+                if (this.stats.multiShot === 1) {
+                    ctx.fillRect(10, -8, 35, 16); // 중앙 단일 포신
+                } else if (this.stats.multiShot === 2) {
+                    ctx.fillRect(10, -15, 35, 10); // 좌측 포신
+                    ctx.fillRect(10, 5, 35, 10);  // 우측 포신
+                } else {
+                    ctx.fillRect(10, -8, 40, 16); // 굵은 중앙 포신
+                    ctx.fillRect(15, -20, 25, 8); // 보조
+                    ctx.fillRect(15, 12, 25, 8);  // 보조
+                }
+
+                // 포탑 본체 (반구 형태)
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#1e293b';
+                ctx.fill();
+                
+                // 포탑 에너지 코어(빛나는 중심부)
+                ctx.beginPath();
+                ctx.arc(0, 0, 10, 0, Math.PI * 2);
+                ctx.fillStyle = '#22d3ee';
+                ctx.shadowColor = '#67e8f9';
+                ctx.shadowBlur = 20;
+                ctx.fill();
+
+                // 조준선(레이저 사이트)
+                ctx.beginPath();
+                ctx.moveTo(40, 0);
+                ctx.lineTo(800, 0);
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.15)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            attemptFire(now, targetAngle) {
+                // 목표 각도와 현재 포신 각도의 차이를 계산
+                let diff = targetAngle - this.angle;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                
+                // [핵심 버그 수정] 포신이 마우스를 향해 거의 일치하게 정렬되기 전에는 발사하지 않음!
+                if (Math.abs(diff) > 0.15) return;
+
+                if (now - this.lastFireTime > this.stats.fireDelay) {
+                    this.fire();
+                    this.lastFireTime = now;
+                }
+            }
+
+            fire() {
+                if(synth) synth.triggerAttackRelease("C5", "32n");
+                screenShake = 4 + (this.stats.damage); // 반동
+
+                const speed = 15;
+                const c = Math.cos(this.angle);
+                const s = Math.sin(this.angle);
+                const color = '#38bdf8';
+                
+                // 총구 위치 계산
+                const muzzleX = this.x + c * 45;
+                const muzzleY = this.y + s * 45;
+
+                // 총알 스탯 적용
+                const p = this.stats.pierce;
+                const d = this.stats.damage;
+                const r = this.stats.bulletSize;
+
+                if (this.stats.multiShot === 1) {
+                    projectiles.push(new Projectile(muzzleX, muzzleY, r, color, {x: c*speed, y: s*speed}, p, d));
+                } else if (this.stats.multiShot === 2) {
+                    // 평행 쌍발탄
+                    const offset = 10;
+                    const perpX = -s * offset;
+                    const perpY = c * offset;
+                    projectiles.push(new Projectile(muzzleX + perpX, muzzleY + perpY, r, color, {x: c*speed, y: s*speed}, p, d));
+                    projectiles.push(new Projectile(muzzleX - perpX, muzzleY - perpY, r, color, {x: c*speed, y: s*speed}, p, d));
+                } else {
+                    // 방사형 다발탄 (3방향 이상)
+                    const count = Math.min(this.stats.multiShot, 7); // 최대 7발 방사
+                    const spreadAngle = 0.15; // 퍼지는 각도
+                    const startAngle = this.angle - (spreadAngle * (count-1) / 2);
+                    
+                    for(let i=0; i<count; i++){
+                        const a = startAngle + (spreadAngle * i);
+                        projectiles.push(new Projectile(
+                            this.x + Math.cos(a)*45, this.y + Math.sin(a)*45, 
+                            r, color, 
+                            {x: Math.cos(a)*speed, y: Math.sin(a)*speed}, 
+                            p, d
+                        ));
+                    }
+                }
+                
+                // 발사 파티클 (총구 화염)
+                createParticles(muzzleX, muzzleY, '#38bdf8', 5, 2);
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, radius, color, velocity, pierce, damage) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocity = velocity;
+                this.pierce = pierce; // 남은 관통 횟수
+                this.damage = damage;
+                this.hitEnemies = new Set(); // 이미 맞춘 적(관통 시 중복 타격 방지)
+            }
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                // 살짝 길쭉한 총알 모양
+                const angle = Math.atan2(this.velocity.y, this.velocity.x);
+                ctx.translate(this.x, this.y);
+                ctx.rotate(angle);
+                ctx.ellipse(0, 0, this.radius * 2, this.radius, 0, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        class Enemy {
+            constructor(x, y, type, speedMultiplier) {
+                this.x = x;
+                this.y = y;
+                this.type = type; // 'normal', 'tough', 'bomb'
+                this.hitTime = 0; // 피격 시 하얗게 번쩍이는 효과용
+                
+                // 타입별 설정
+                if (type === 'normal') {
+                    this.hp = 1;
+                    this.radius = Math.random() * 10 + 20;
+                    this.color = '#ef4444'; // Red
+                    this.speed = (Math.random() * 0.8 + 0.8) * speedMultiplier; 
+                } else if (type === 'tough') {
+                    this.hp = 2;
+                    this.radius = Math.random() * 15 + 30;
+                    this.color = '#a855f7'; // Purple
+                    this.speed = (Math.random() * 0.5 + 0.5) * speedMultiplier; 
+                } else if (type === 'bomb') {
+                    this.hp = 1;
+                    this.radius = Math.random() * 8 + 18;
+                    this.color = '#eab308'; // Yellow/Orange
+                    this.speed = (Math.random() * 1.0 + 1.2) * speedMultiplier; 
+                } else if (type === 'fast') {
+                    this.hp = 1;
+                    this.radius = 12;
+                    this.color = '#06b6d4'; // Cyan
+                    this.speed = (Math.random() * 1.5 + 2.0) * speedMultiplier; // 아주 빠름
+                } else if (type === 'splitter') {
+                    this.hp = 1;
+                    this.radius = 35;
+                    this.color = '#22c55e'; // Green
+                    this.speed = (Math.random() * 0.4 + 0.4) * speedMultiplier; // 느리고 큼
+                }
+
+                // 불규칙한 다각형(운석) 생성
+                const points = Math.floor(Math.random() * 4) + 6; // 6~9각형
+                this.vertices = [];
+                for(let i=0; i<points; i++) {
+                   const a = (Math.PI * 2 / points) * i;
+                   const r = this.radius * (0.7 + Math.random() * 0.4); // 찌그러짐
+                   this.vertices.push({x: Math.cos(a)*r, y: Math.sin(a)*r});
+                }
+
+                this.angle = 0;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.05;
+                
+                // 플레이어(중앙)를 향한 초기 속도 벡터 계산
+                const angleToPlayer = Math.atan2(player.y - this.y, player.x - this.x);
+                this.velocity = {
+                    x: Math.cos(angleToPlayer) * this.speed,
+                    y: Math.sin(angleToPlayer) * this.speed
+                };
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                ctx.beginPath();
+                ctx.moveTo(this.vertices[0].x, this.vertices[0].y);
+                for (let i = 1; i < this.vertices.length; i++) {
+                    ctx.lineTo(this.vertices[i].x, this.vertices[i].y);
+                }
+                ctx.closePath();
+
+                // 피격 당한 직후(hitTime)에는 하얗게 번쩍임
+                const isHit = performance.now() - this.hitTime < 100;
+
+                ctx.strokeStyle = isHit ? '#fff' : this.color;
+                ctx.lineWidth = this.type === 'tough' ? 4 : 2;
+                ctx.shadowColor = isHit ? '#fff' : this.color;
+                ctx.shadowBlur = isHit ? 30 : 15;
+                ctx.stroke();
+                
+                // 내부는 반투명하게
+                ctx.fillStyle = isHit ? 'rgba(255,255,255,0.8)' : 
+                               (this.type === 'bomb' ? 'rgba(234, 179, 8, 0.3)' : 'rgba(0,0,0,0.7)');
+                ctx.fill();
+
+                // 폭탄 타입은 맥동하는 효과 추가
+                if (this.type === 'bomb' && !isHit) {
+                    const pulse = Math.abs(Math.sin(performance.now() / 200)) * 10;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius - 5, 0, Math.PI*2);
+                    ctx.fillStyle = `rgba(250, 204, 21, ${0.2 + pulse/50})`;
+                    ctx.fill();
+                }
+
+                // Tough 몹 체력 표시 (1남았을 때 금 간 효과)
+                if (this.type === 'tough' && this.hp === 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(-10, -10); ctx.lineTo(0, 5); ctx.lineTo(15, -5);
+                    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+                }
+
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.angle += this.rotationSpeed;
+            }
+        }
+
+        class Particle {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x; this.y = y;
+                this.radius = radius; this.color = color;
+                this.velocity = velocity;
+                this.alpha = 1;
+                this.friction = 0.96;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 10;
+                ctx.fill();
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                this.velocity.x *= this.friction; this.velocity.y *= this.friction;
+                this.x += this.velocity.x; this.y += this.velocity.y;
+                this.alpha -= 0.02;
+            }
+        }
+
+        class Shockwave {
+            constructor(x, y, color) {
+                this.x = x; this.y = y; this.color = color;
+                this.radius = 10;
+                this.maxRadius = 200;
+                this.alpha = 1;
+                this.thickness = 15;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = this.thickness;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 20;
+                ctx.stroke();
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                this.radius += 8; // 퍼지는 속도
+                this.thickness *= 0.9;
+                this.alpha -= 0.02;
+            }
+        }
+
+        class DamageText {
+            constructor(x, y, text, color) {
+                this.x = x + (Math.random()-0.5)*20; 
+                this.y = y + (Math.random()-0.5)*20;
+                this.text = text;
+                this.color = color;
+                this.alpha = 1;
+                this.velocity = {x: 0, y: -2};
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.font = 'bold 20px "Inter"';
+                ctx.fillStyle = this.color;
+                ctx.textAlign = 'center';
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 10;
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                this.x += this.velocity.x; this.y += this.velocity.y;
+                this.velocity.y *= 0.95;
+                this.alpha -= 0.02;
+            }
+        }
+        
+        // --- 신규: 에너지 구슬 클래스 ---
+        class EnergyOrb {
+            constructor(x, y, amount) {
+                this.x = x; this.y = y; this.amount = amount;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 4 + 2;
+                this.velocity = {x: Math.cos(angle)*speed, y: Math.sin(angle)*speed};
+                this.color = '#3b82f6'; // 빛나는 블루
+                this.radius = 5;
+            }
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2);
+                ctx.fillStyle = '#fff';
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.restore();
+            }
+            update() {
+                this.draw();
+                // 마찰력 (자연스럽게 퍼지다가 멈춤)
+                this.velocity.x *= 0.92;
+                this.velocity.y *= 0.92;
+                
+                // 자석 효과: 플레이어(중앙)를 향해 강하게 끌려감
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const dist = Math.hypot(dx, dy);
+                
+                if (dist < 250) { // 자력 반경
+                    this.velocity.x += (dx/dist) * 1.2;
+                    this.velocity.y += (dy/dist) * 1.2;
+                }
+                
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        let player;
+
+        // --- 핵심 로직 ---
+
+        function initGame() {
+            player = new Player(canvas.width / 2, canvas.height / 2);
+            score = 0;
+            combo = 0;
+            empCharge = 0;
+            currentRound = 1;
+            
+            highScoreDisplay.innerText = highScore;
+            
+            resetRound();
+            updateScoreAndEMP();
+        }
+
+        function resetRound() {
+            projectiles = [];
+            enemies = [];
+            particles = [];
+            shockwaves = [];
+            damageTexts = [];
+            orbs = []; // 구슬 초기화
+            
+            // 우주 배경 별 생성
+            if(stars.length === 0) {
+                for(let i=0; i<100; i++) {
+                    stars.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        size: Math.random() * 1.5,
+                        speed: Math.random() * 0.5 + 0.1,
+                        alpha: Math.random()
+                    });
+                }
+            }
+
+            roundTimeTotal = currentRound === 1 ? 20 : 30;
+            roundTimeLeft = roundTimeTotal;
+            lastTime = performance.now();
+            
+            roundDisplayEl.innerText = `ROUND ${currentRound}`;
+            
+            // --- 웨이브 스폰 로직 계산 ---
+            totalMeteorsThisRound = currentRound === 1 ? 8 : 10 + (currentRound * 5); // 1라운드 딱 8개, 이후 점진적 증가
+            meteorsSpawnedThisRound = 0;
+            spawnInterval = Math.max(300, (roundTimeTotal * 1000) / (totalMeteorsThisRound + 1));
+            nextSpawnTime = performance.now() + 1000; // 시작 후 1초 뒤부터 첫 스폰
+            
+            // 플레이어를 항상 정중앙으로 유지 (화면 리사이즈 대응)
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+        }
+
+        function spawnEnemy() {
+            const radius = 30; // 스폰 반경 여백
+            let x, y;
+
+            if (Math.random() < 0.5) {
+                x = Math.random() < 0.5 ? 0 - radius : canvas.width + radius;
+                y = Math.random() * canvas.height;
+            } else {
+                x = Math.random() * canvas.width;
+                y = Math.random() < 0.5 ? 0 - radius : canvas.height + radius;
+            }
+
+            // 속도 배율: 라운드에 따라 천천히 증가 (초반에 아주 느리게)
+            const progress = meteorsSpawnedThisRound / totalMeteorsThisRound;
+            const speedMultiplier = 0.5 + (currentRound * 0.1) + (progress * 0.2);
+
+            // 적 타입 결정 (다양성 대폭 증가)
+            let type = 'normal';
+            const r = Math.random();
+            if (currentRound >= 2) {
+                if (r < 0.15) type = 'tough'; 
+                else if (r < 0.25) type = 'fast'; // 빠른 적
+            }
+            if (currentRound >= 3) {
+                if (r > 0.85) type = 'bomb';
+                else if (r > 0.75) type = 'splitter'; // 분열 적
+            }
+
+            enemies.push(new Enemy(x, y, type, speedMultiplier));
+        }
+
+        // --- EMP 폭발 스킬 ---
+        function activateEMP() {
+            empCharge = 0;
+            updateScoreAndEMP();
+            if(empSynth) empSynth.triggerAttackRelease(["C2", "C3", "G3"], "2n");
+            
+            screenShake = 40; // 엄청난 화면 흔들림
+            shockwaves.push(new Shockwave(player.x, player.y, '#3b82f6'));
+            setTimeout(() => shockwaves.push(new Shockwave(player.x, player.y, '#0ea5e9')), 100);
+            damageTexts.push(new DamageText(player.x, player.y - 50, "EMP BLAST!", '#0ea5e9'));
+            
+            // 화면 안의 모든 적 즉사 처리 (EMP 데미지)
+            enemies.forEach((enemy) => {
+                enemy.hp = -100;
+                enemy.hitTime = performance.now();
+            });
+        }
+        
+        // UI 게이지 업데이트
+        function updateScoreAndEMP() {
+            currentScoreEl.innerText = score;
+            empBarInner.style.width = `${Math.min(100, Math.floor(empCharge))}%`;
+            empText.innerText = `${Math.min(100, Math.floor(empCharge))}%`;
+            
+            // 100% 달성 시 이펙트
+            if (empCharge >= 100) {
+                empBarInner.classList.add('bg-white', 'shadow-[0_0_20px_#fff]');
+                empText.classList.add('text-white', 'animate-pulse');
+            } else {
+                empBarInner.classList.remove('bg-white', 'shadow-[0_0_20px_#fff]');
+                empText.classList.remove('text-white', 'animate-pulse');
+            }
+        }
+        
+        // 콤보 증가 로직
+        function addCombo() {
+            combo++;
+            comboTimeLeft = COMBO_MAX_TIME;
+            comboContainer.classList.remove('hidden');
+            comboMultiplierEl.innerText = combo;
+            
+            // 텍스트 팝업 애니메이션 재시작 트릭
+            comboMultiplierEl.parentElement.classList.remove('combo-active');
+            void comboMultiplierEl.parentElement.offsetWidth; // 브라우저 reflow 강제 발생
+            comboMultiplierEl.parentElement.classList.add('combo-active');
+        }
+
+        function createParticles(x, y, color, count=15, speedMultiplier=1) {
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle(
+                    x, y,
+                    Math.random() * 3 + 1,
+                    color,
+                    {
+                        x: (Math.random() - 0.5) * (Math.random() * 8 * speedMultiplier),
+                        y: (Math.random() - 0.5) * (Math.random() * 8 * speedMultiplier)
+                    }
+                ));
+            }
+        }
+
+        function triggerBomb(x, y) {
+            if(bombSynth) bombSynth.triggerAttackRelease("C2", "8n");
+            screenShake = 15;
+            shockwaves.push(new Shockwave(x, y, '#eab308'));
+            damageTexts.push(new DamageText(x, y, "BOOM!", '#eab308'));
+            
+            const explosionRadius = 200;
+            
+            enemies.forEach((enemy) => {
+                const dist = Math.hypot(enemy.x - x, enemy.y - y);
+                if (dist < explosionRadius) {
+                    enemy.hp -= 5; // 즉사급 데미지
+                    enemy.hitTime = performance.now();
+                }
+            });
+        }
+
+        // --- 메인 루프 ---
+
+        function animate(time) {
+            if (gameState !== 'playing') return;
+            requestAnimationFrame(animate);
+
+            // 시간 계산
+            const deltaTime = (time - lastTime) / 1000;
+            lastTime = time;
+            
+            // 라운드 타이머 감소 (적이 남아있을 땐 시간 멈추지만 0이하로 안떨어짐)
+            if (roundTimeLeft > 0) {
+                roundTimeLeft -= deltaTime;
+                if (roundTimeLeft < 0) roundTimeLeft = 0;
+            }
+            
+            // 콤보 타이머 감소
+            if (comboTimeLeft > 0) {
+                comboTimeLeft -= deltaTime;
+                comboBar.style.width = `${(comboTimeLeft / COMBO_MAX_TIME) * 100}%`;
+                if (comboTimeLeft <= 0) {
+                    combo = 0; // 콤보 초기화
+                    comboContainer.classList.add('hidden');
+                }
+            }
+
+            // 잔상 효과 배경
+            ctx.fillStyle = 'rgba(3, 3, 5, 0.4)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 별(우주 먼지) 흐르는 애니메이션
+            ctx.fillStyle = '#fff';
+            stars.forEach(star => {
+                star.y += star.speed;
+                if(star.y > canvas.height) { star.y = 0; star.x = Math.random() * canvas.width; }
+                ctx.globalAlpha = star.alpha;
+                ctx.beginPath(); ctx.arc(star.x, star.y, star.size, 0, Math.PI*2); ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+
+            // 화면 흔들림
+            ctx.save();
+            if (screenShake > 0.5) {
+                const dx = (Math.random() - 0.5) * screenShake;
+                const dy = (Math.random() - 0.5) * screenShake;
+                ctx.translate(dx, dy);
+                screenShake *= 0.9;
+            }
+
+            // 플레이어 각도 업데이트 (발사 여부 체크 이전에 무조건 먼저 실행)
+            const targetAngle = player.update();
+
+            // 자동 발사 처리 (방향이 정렬되었을 때만 나감)
+            if (mouse.isDown) {
+                player.attemptFire(time, targetAngle);
+            }
+
+            player.draw();
+
+            // 할당된 운석 수를 다 채우기 전까지만 일정한 간격으로 생성
+            if (roundTimeLeft > 0 && meteorsSpawnedThisRound < totalMeteorsThisRound) {
+                if (time >= nextSpawnTime) {
+                    spawnEnemy();
+                    meteorsSpawnedThisRound++;
+                    nextSpawnTime = time + spawnInterval;
+                }
+            }
+
+            // 배열 정리용 임시 배열
+            const newProjectiles = [];
+            const newEnemies = [];
+
+            // --- 이펙트 업데이트 ---
+            particles.forEach((p, i) => { if (p.alpha > 0) p.update(); else particles.splice(i, 1); });
+            shockwaves.forEach((s, i) => { if (s.alpha > 0) s.update(); else shockwaves.splice(i, 1); });
+            damageTexts.forEach((d, i) => { if (d.alpha > 0) d.update(); else damageTexts.splice(i, 1); });
+
+            // --- 에너지 구슬 업데이트 (자석 획득) ---
+            for (let i = orbs.length - 1; i >= 0; i--) {
+                let orb = orbs[i];
+                orb.update();
+                
+                // 플레이어가 구슬 획득
+                const distToPlayer = Math.hypot(player.x - orb.x, player.y - orb.y);
+                if (distToPlayer < player.radius + orb.radius) {
+                    empCharge += orb.amount;
+                    if (empCharge > 100) empCharge = 100;
+                    updateScoreAndEMP();
+                    orbs.splice(i, 1); // 배열에서 제거
+                }
+            }
+
+            // --- 총알 업데이트 ---
+            projectiles.forEach(proj => {
+                proj.update();
+                // 화면 밖 체크
+                if (proj.x > 0 && proj.x < canvas.width && proj.y > 0 && proj.y < canvas.height && proj.pierce > 0) {
+                    newProjectiles.push(proj);
+                }
+            });
+            projectiles = newProjectiles;
+
+            // --- 적 업데이트 및 충돌 ---
+            enemies.forEach(enemy => {
+                enemy.update();
+
+                // 플레이어 충돌 검사 -> 게임 오버
+                const distToPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (distToPlayer < enemy.radius + player.radius) {
+                    gameOver();
+                    return; // 즉시 중단
+                }
+
+                // 총알 충돌 검사
+                let hitByProj = false;
+                for (let i = 0; i < projectiles.length; i++) {
+                    const proj = projectiles[i];
+                    if (proj.hitEnemies.has(enemy)) continue; // 이미 이 적을 관통한 총알 패스
+
+                    const distToProj = Math.hypot(proj.x - enemy.x, proj.y - enemy.y);
+                    if (distToProj < enemy.radius + proj.radius) {
+                        // 피격 처리
+                        enemy.hp -= proj.damage;
+                        enemy.hitTime = time; // 번쩍임 효과
+                        proj.pierce--;
+                        proj.hitEnemies.add(enemy);
+                        hitByProj = true;
+                        
+                        createParticles(proj.x, proj.y, enemy.color, 5, 0.5); // 피격 파티클
+                        if(explosionSynth) explosionSynth.triggerAttackRelease("32n");
+
+                        break; // 한 프레임에 총알 하나만 맞도록 최적화
+                    }
+                }
+
+                if (enemy.hp > 0) {
+                    newEnemies.push(enemy);
+                } else {
+                    // --- 적 사망 처리 ---
+                    addCombo();
+                    
+                    // 기본 점수에 콤보 배수 적용!
+                    let baseScore = (enemy.type === 'tough' ? 30 : (enemy.type==='bomb' ? 20 : (enemy.type==='splitter' ? 40 : 10)));
+                    let earnedScore = baseScore * Math.max(1, combo); 
+                    score += earnedScore;
+                    updateScoreAndEMP();
+                    
+                    // 점수 획득 플로팅 텍스트 
+                    if (combo > 1) {
+                        damageTexts.push(new DamageText(enemy.x, enemy.y, `+${earnedScore} (x${combo})`, '#f97316'));
+                    } else {
+                        damageTexts.push(new DamageText(enemy.x, enemy.y, `+${earnedScore}`, '#fff'));
+                    }
+
+                    createParticles(enemy.x, enemy.y, enemy.color, 20, 1.5); // 폭발 파티클
+                    
+                    // 에너지 구슬(EMP 충전용) 드랍
+                    const drops = Math.floor(Math.random() * 2) + (enemy.type !== 'normal' ? 2 : 1);
+                    for(let d=0; d<drops; d++) {
+                        orbs.push(new EnergyOrb(enemy.x, enemy.y, 5)); // 구슬당 EMP 5 충전
+                    }
+                    
+                    if (enemy.type === 'bomb') {
+                        triggerBomb(enemy.x, enemy.y);
+                    } else if (enemy.type === 'splitter') {
+                        // 죽을 때 2마리의 빠른(fast) 몹으로 분열
+                        const e1 = new Enemy(enemy.x + 20, enemy.y, 'fast', 1.0);
+                        const e2 = new Enemy(enemy.x - 20, enemy.y, 'fast', 1.0);
+                        enemies.push(e1, e2);
+                    }
+                }
+            });
+            enemies = newEnemies;
+
+            ctx.restore(); // 화면 흔들림 복구
+
+            // 커스텀 네온 조준점(크로스헤어) 그리기
+            ctx.save();
+            ctx.translate(mouse.x, mouse.y);
+            ctx.beginPath(); ctx.moveTo(-15, 0); ctx.lineTo(-5, 0);
+            ctx.moveTo(15, 0); ctx.lineTo(5, 0);
+            ctx.moveTo(0, -15); ctx.lineTo(0, -5);
+            ctx.moveTo(0, 15); ctx.lineTo(0, 5);
+            ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2;
+            ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 10;
+            ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI*2); ctx.fillStyle = '#22d3ee'; ctx.fill();
+            ctx.restore();
+
+            // 라운드 클리어 체크 (시간이 끝났거나, 할당된 운석이 모두 스폰된 후 전멸했을 때)
+            const allSpawned = meteorsSpawnedThisRound >= totalMeteorsThisRound;
+            if ((roundTimeLeft <= 0 || allSpawned) && enemies.length === 0 && gameState === 'playing') {
+                showUpgradeUI();
+            }
+        }
+
+        // --- 라운드 및 UI 로직 ---
+
+        function gameOver() {
+            gameState = 'gameover';
+            
+            // 최고 점수 갱신 및 저장
+            if (score > highScore) {
+                highScore = score;
+                try { localStorage.setItem('neonStrikeHighScore', highScore); } catch(e) {}
+                highScoreDisplay.innerText = highScore;
+                damageTexts.push(new DamageText(canvas.width/2, canvas.height/2 - 100, "NEW RECORD!", '#eab308'));
+            }
+            
+            // 음악 정지
+            if (bgmPattern) Tone.Transport.stop();
+            
+            uiLayer.classList.remove('hidden', 'opacity-0');
+            hud.classList.add('hidden');
+            scoreDisplay.classList.remove('hidden');
+            finalScoreEl.innerText = score;
+            gameTitle.innerText = "MISSION FAILED";
+            gameTitle.classList.replace('neon-text-blue', 'neon-text-red');
+            gameSubtitle.innerText = `SURVIVED UNTIL ROUND ${currentRound}`;
+            startBtn.innerText = "재시작";
+            
+            // 파괴 이펙트
+            createParticles(player.x, player.y, '#38bdf8', 50, 3);
+            if(bombSynth) bombSynth.triggerAttackRelease("C1", "1n");
+            screenShake = 30;
+        }
+
+        function showUpgradeUI() {
+            gameState = 'upgrade';
+            if(powerupSynth) powerupSynth.triggerAttackRelease("C5", "8n");
+            
+            hud.classList.add('hidden');
+            upgradeLayer.classList.remove('hidden');
+            // 애니메이션을 위해 약간의 지연 후 투명도 조절
+            setTimeout(() => upgradeLayer.classList.remove('opacity-0'), 50);
+
+            // 3개의 랜덤 업그레이드 선택
+            const shuffled = [...ALL_UPGRADES].sort(() => 0.5 - Math.random());
+            const choices = shuffled.slice(0, 3);
+            
+            upgradeCardsContainer.innerHTML = '';
+            choices.forEach(choice => {
+                const card = document.createElement('div');
+                card.className = 'upgrade-card bg-gray-900 border border-gray-700 rounded-xl p-6 flex-1 cursor-pointer flex flex-col items-center text-center shadow-lg';
+                card.innerHTML = `
+                    <div class="text-4xl mb-4 ${choice.color}">✦</div>
+                    <h3 class="text-2xl font-bold mb-2 text-white">${choice.title}</h3>
+                    <p class="text-gray-400 text-sm leading-relaxed">${choice.desc}</p>
+                `;
+                
+                // 업그레이드 적용 이벤트
+                card.addEventListener('click', () => {
+                    applyUpgrade(choice.id);
+                    startNextRound();
+                });
+                
+                upgradeCardsContainer.appendChild(card);
+            });
+        }
+
+        function applyUpgrade(id) {
+            if(powerupSynth) powerupSynth.triggerAttackRelease("E5", "8n");
+            
+            switch(id) {
+                case 'multishot': player.stats.multiShot++; break;
+                case 'firerate': player.stats.fireDelay *= 0.75; break; // 25% 빨라짐
+                case 'pierce': player.stats.pierce++; break;
+                case 'damage': player.stats.damage++; player.stats.bulletSize += 2; break;
+                case 'rotatespeed': player.stats.turnSpeed = Math.min(1, player.stats.turnSpeed * 1.5); break;
+            }
+            damageTexts.push(new DamageText(player.x, player.y - 40, "UPGRADED!", '#38bdf8'));
+        }
+
+        function startNextRound() {
+            currentRound++;
+            upgradeLayer.classList.add('opacity-0');
+            setTimeout(() => {
+                upgradeLayer.classList.add('hidden');
+                hud.classList.remove('hidden');
+                resetRound();
+                gameState = 'playing';
+                lastTime = performance.now();
+                requestAnimationFrame(animate);
+            }, 300);
+        }
+
+        // --- 시작 버튼 이벤트 ---
+
+        startBtn.addEventListener('click', async () => {
+            await Tone.start();
+            if(!synth) initAudio();
+            
+            // 배경음악 시작
+            Tone.Transport.start();
+            if (bgmPattern) bgmPattern.start(0);
+
+            initGame();
+            gameState = 'playing';
+            
+            uiLayer.classList.add('opacity-0');
+            setTimeout(() => {
+                uiLayer.classList.add('hidden');
+                hud.classList.remove('hidden');
+                lastTime = performance.now();
+                requestAnimationFrame(animate);
+            }, 500); // 페이드아웃 후 시작
+        });
+
+        // 시작 전 초기 최고점수 렌더링
+        highScoreDisplay.innerText = highScore;
+
+    </script>
+</body>
+</html>
